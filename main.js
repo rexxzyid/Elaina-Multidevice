@@ -210,12 +210,7 @@ async function createSocket() {
 	sock.isInit = true;
 	bindSocketEvents(sock);
 
-	const creds = sock.authState.creds;
-	// Pairing progress (creds.me + creds.pairingCode/account) is persisted before
-	// the restartRequired close, so a reconnect must resume it instead of asking
-	// for a fresh code and invalidating the one already shown to the user.
-	const pairingInProgress = Boolean(creds.me?.id && (creds.pairingCode || creds.account));
-	if (!creds.registered && !pairingInProgress) {
+	if (!sock.authState.creds.registered) {
 		void requestPairing(sock);
 	}
 
@@ -225,8 +220,6 @@ async function createSocket() {
 async function requestPairing(sock) {
 	if (pairingInFlight || shuttingDown || !sock || global.conn !== sock) return;
 	if (sock.authState.creds.registered) return;
-	const creds = sock.authState.creds;
-	if (creds.me?.id && (creds.pairingCode || creds.account)) return;
 	if (!global.pairingNumber) {
 		console.error(chalk.red('[PAIRING] global.pairingNumber belum diisi di config.js'));
 		return;
