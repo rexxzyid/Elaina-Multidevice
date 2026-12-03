@@ -3,52 +3,96 @@ console.log('🐾 Starting...');
 import { Worker } from 'worker_threads';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
-import { watchFile, unwatchFile } from 'fs';
+import { readFileSync, unlinkSync, watchFile, unwatchFile } from 'fs';
 import readline from 'readline';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
+const sessionLock = join(__dirname, 'sessions', 'auth.db.lock');
 const rl = readline.createInterface(process.stdin, process.stdout);
 
 let worker = null;
 let running = false;
 let restartTimer = null;
+let restarting = false;
+let intentionalStops = new WeakSet();
 
-function start(file) {
+function clearOrphanedLock() {
+	try {
+		const owner = JSON.parse(readFileSync(sessionLock, 'utf8'));
+		if (owner?.pid === process.pid) unlinkSync(sessionLock);
+	} catch {}
+}
+
+async function stopWorker() {
+	const current = worker;
+	if (!current) return;
+	worker = null;
+	running = false;
+
+	await new Promise((resolve) => {
+		let done = false;
+		const finish = () => {
+			if (done) return;
+			done = true;
+			clearTimeout(timer);
+			resolve();
+		};
+		const timer = setTimeout(finish, 5000);
+		current.once('exit', finish);
+		try {
+			current.postMessage('shutdown');
+		} catch {
+			finish();
+		}
+	});
+
+	try {
+		await current.terminate();
+	} catch {}
+	clearOrphanedLock();
+}
+
+async function start(file) {
 	if (running) return;
 	running = true;
 	const full = join(__dirname, file);
+	clearOrphanedLock();
 
-	if (worker) worker.terminate();
-	worker = new Worker(full);
 	if (restartTimer) {
 		clearTimeout(restartTimer);
 		restartTimer = null;
 	}
 
-	worker.on('message', (msg) => {
-		console.log('[MESSAGE]', msg);
+	const current = new Worker(full);
+	worker = current;
 
-		if (msg === 'restart' || msg === 'reset') {
-			restart();
-		}
+	current.on('message', (msg) => {
+		console.log('[MESSAGE]', msg);
+		if (msg === 'restart' || msg === 'reset') void restart();
 	});
 
-	worker.on('exit', (code) => {
+	current.on('exit', (code) => {
 		console.log('❗ Worker exited with code', code);
-		running = false;
+		if (worker === current) running = false;
+		if (intentionalStops.has(current)) {
+			intentionalStops.delete(current);
+			return;
+		}
 		if (code !== 0) {
 			restartTimer = setTimeout(
 				() => {
 					console.log('⏳ Auto restart...');
-					restart();
+					restartTimer = null;
+					void restart();
 				},
 				30 * 60 * 1000
 			);
+			restartTimer.unref?.();
 		}
 		watchFile(full, () => {
 			unwatchFile(full);
 			console.log('♻️ File updated → Restarting...');
-			start(file);
+			void restart();
 		});
 	});
 
@@ -59,12 +103,14 @@ function start(file) {
 
 			if (cmd === 'exit') {
 				console.log('⛔ Exiting...');
-				worker?.terminate();
-				process.exit(0);
+				void (async () => {
+					await stopWorker();
+					process.exit(0);
+				})();
 			}
 			if (cmd === 'restart' || cmd === 'reset') {
 				console.log('🍃Restart...');
-				restart();
+				void restart();
 			}
 
 			worker?.postMessage(cmd);
@@ -72,15 +118,34 @@ function start(file) {
 	}
 }
 
-function restart() {
-	if (worker) {
-		try {
-			worker.terminate();
-		} catch {}
+async function restart() {
+	if (restarting) return;
+	restarting = true;
+	try {
+		const current = worker;
+		if (current) intentionalStops.add(current);
+		await stopWorker();
+		if (worker) running = false;
+	} finally {
+		restarting = false;
 	}
-	running = false;
-
-	start('main.js');
+	void start('main.js');
 }
 
-start('main.js');
+let exiting = false;
+async function exitGracefully(code = 0) {
+	if (exiting) return;
+	exiting = true;
+	running = false;
+	if (restartTimer) {
+		clearTimeout(restartTimer);
+		restartTimer = null;
+	}
+	await stopWorker();
+	process.exit(code);
+}
+
+process.on('SIGINT', () => void exitGracefully(0));
+process.on('SIGTERM', () => void exitGracefully(0));
+
+void start('main.js');

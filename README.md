@@ -60,7 +60,7 @@ Bot ini dilengkapi dengan berbagai fitur yang terorganisir dalam plugin untuk me
 
 Pastikan sistem Anda memenuhi requirement berikut:
 
-- **Node.js** v18.x atau lebih tinggi
+- **Node.js** v20.x atau lebih tinggi
 - **npm** atau **yarn** sebagai package manager
 - **Git** untuk cloning repository
 - Koneksi internet yang stabil
@@ -88,7 +88,7 @@ Pastikan sistem Anda memenuhi requirement berikut:
 
 3. **Konfigurasi bot:**
 
-    Edit file `config.js` sesuai kebutuhan Anda (nomor owner, prefix, dll).
+    Edit file `config.js` sesuai kebutuhan Anda (nomor owner, prefix, `global.pairingNumber`, dll). `global.pairingNumber` harus berisi nomor WhatsApp bot dalam format internasional tanpa tanda `+`, misalnya `628123456789`.
 
 4. **Jalankan bot:**
 
@@ -206,9 +206,10 @@ Elaina-Multidevice/
 
 ### Bot tidak bisa terhubung ke WhatsApp
 
+- Pastikan `global.pairingNumber` di `config.js` sudah benar dan bot dalam keadaan berhenti saat menghapus sesi
 - Pastikan Anda menggunakan pairing code yang benar
 - Periksa koneksi internet Anda
-- Hapus folder `session` dan coba hubungkan ulang
+- Hapus folder `sessions` dan coba hubungkan ulang. Folder ini berisi database auth dan file `.lock`; jangan menghapusnya saat bot sedang berjalan.
 
 ### Error saat instalasi dependensi
 

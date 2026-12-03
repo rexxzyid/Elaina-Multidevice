@@ -25,19 +25,22 @@ export async function handler(chatUpdate) {
 		await (await import(`./lib/database.js?v=${Date.now()}`)).default(m, this);
 
 		if (typeof m.text !== 'string') m.text = '';
+		if (!m.sender) return;
 
-		const isROwner = [conn.decodeJid(global.conn.user.id), ...global.owner.map(([number]) => number)].map((v) => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net').includes(m.sender);
+		const botJid = global.conn?.user?.jid || global.conn?.user?.id;
+		const isROwner = [conn.decodeJid(botJid), ...global.owner.map(([number]) => number)].filter(Boolean).map((v) => v.replace(/[^0-9]/g, '') + '@s.whatsapp.net').includes(m.sender);
 		const isOwner = isROwner || m.fromMe;
-		const isPrems = isROwner || db.data.users[m.sender]?.premiumTime > 0;
+		const isPrems = isROwner || (global.db.data.users[m.sender]?.premiumTime || 0) > 0;
+		const settings = global.db.data.settings[this.user?.jid] || {};
 
-		if (global.db.data.settings[this.user.jid].gconly && !m.isGroup && !isOwner && !isPrems) return;
-		if (!global.db.data.settings[this.user.jid].public && !isOwner && !m.fromMe) return;
+		if (settings.gconly && !m.isGroup && !isOwner && !isPrems) return;
+		if (!settings.public && !isOwner && !m.fromMe) return;
 
 		if (m.isBaileys) return;
 		m.exp += Math.ceil(Math.random() * 10);
 
 		let usedPrefix;
-		let _user = global.db.data && global.db.data.users && global.db.data.users[m.sender];
+		let _user = (global.db.data.users && global.db.data.users[m.sender]) || { registered: false, level: 0, limit: 0, premiumTime: 0 };
 
 		const groupMetadata = (m.isGroup ? (conn.chats[m.chat] || {}).metadata || (await this.groupMetadata(m.chat).catch((_) => null)) : {}) || {};
 		const participants = (m.isGroup ? groupMetadata.participants : []) || [];
@@ -188,11 +191,11 @@ export async function handler(chatUpdate) {
 				if (xp > 200)
 					m.reply('Ngecit -_-'); // Hehehe
 				else m.exp += xp;
-				if (!isPrems && plugin.limit && global.db.data.users[m.sender].limit < plugin.limit * 1) {
+				if (!isPrems && plugin.limit && (_user.limit || 0) < plugin.limit * 1) {
 					this.reply(m.chat, `[❗] Limit anda habis, silahkan beli melalui *${usedPrefix}buy limit*`, m);
 					continue; // Limit habis
 				}
-				if (plugin.level > _user.level) {
+				if (plugin.level > (_user.level || 0)) {
 					this.reply(m.chat, `[💬] Diperlukan level ${plugin.level} untuk menggunakan perintah ini\n*Level mu:* ${_user.level} 📊`, m);
 					continue; // If the level has not been reached
 				}
